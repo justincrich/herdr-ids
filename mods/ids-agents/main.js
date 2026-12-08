@@ -5,6 +5,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, machines, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, notify } from "herdr";
 import { tagOf, cleanTitle, tells } from "./abbr.js";
+import { machineOf, repoGroups, repoRanks, reposOfSpaces } from "./grouping.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -57,7 +58,6 @@ function title(tab, l) {
 // A machine-qualified id from a label, which a remote machine writes without its
 // own prefix (`herdr.space` there is `sp…`, the app calls it `vps/sp…`).
 const qualify = (id, machine) => (id.startsWith(`${machine}/`) ? id : `${machine}/${id}`);
-const machineOf = (a) => (a.address?.includes("/") ? a.address.split("/")[0] : null);
 
 // Live terminals on other machines that never reported a status, so agents()
 // leaves them out entirely. The API cannot tell an agent from anything else
@@ -112,8 +112,8 @@ function placeOrder(machineList, spaceList, paneList) {
   const paneAt = new Map(paneList.map((p, i) => [p.pane, i]));
   const beyond = (map) => map.size;
   // A machine missing from machines() ties with every other missing one, which
-  // would double a device heading. Safe today: the app drops a space whose
-  // machine is no longer listed, so no row ever names one.
+  // would put two machines' spaces in one place. Safe today: the app drops a
+  // space whose machine is no longer listed, so no row ever names one.
   return (a) => [
     machineAt.get(machineOf(a)) ?? beyond(machineAt),
     spaceAt.get(a.space) ?? beyond(spaceAt),
@@ -160,7 +160,7 @@ const kidStatus = (k, listed) => {
 };
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
-  { id: "grouped", label: "Grouped by device and space", icon: "layers" },
+  { id: "grouped", label: "Grouped by repo and space", icon: "layers" },
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
@@ -357,10 +357,18 @@ export default class Agents extends View {
     const rankOf = (a) => urgency.get(a.address) ?? 0;
     const pinned = list.filter((a) => a.pinned);
     const rest = [...list.filter((a) => !a.pinned), ...procs];
+    const repoAt = reposOfSpaces(spaceList, paneList);
+    const spaceAt = new Map(spaceList.map((s) => [s.id, s]));
+    const repoRank = repoRanks(spaceList, repoAt);
+    const repoOf = (a) => repoAt.get(a.space) ?? "";
     if (byPriority) rest.sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || (y.seq ?? 0) - (x.seq ?? 0));
-    // Grouped: one order — machine, space, tab, pane — so a process sits inside
-    // its own space rather than at the end of the list.
-    else rest.sort(byPlace(placeOrder(machines(), spaceList, paneList)));
+    // Grouped: repo first, then the app's own place order — machine, space, tab,
+    // pane — so all of a repo's spaces gather under one heading and a process sits
+    // inside its own space rather than at the end of the list.
+    else {
+      const place = placeOrder(machines(), spaceList, paneList);
+      rest.sort(byPlace((a) => [repoRank.rank.get(repoOf(a)) ?? repoRank.other, ...place(a)]));
+    }
     list = [...pinned, ...rest];
     setAgentOrder(list.map((a) => a.address));
 
@@ -438,7 +446,7 @@ export default class Agents extends View {
       const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which.
-      const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
+      const machine = machineOf(a);
       if (collapsed) {
         return h_flex()
           .id(`ag-${a.address}`)
@@ -518,10 +526,9 @@ export default class Agents extends View {
         .child(this.status(t, a, byPriority && !isPinned));
     };
 
-    // Groups in list order: priority sections, or — grouped — devices, each
-    // holding its spaces. Neighbours in the sorted list make a group. A device
-    // heading exists for every machine with a row, which is how a machine whose
-    // spaces have no reporting agent still gets one.
+    // Groups in list order: priority sections, or — grouped — repos, each
+    // holding its spaces. Neighbours in the sorted list make a group. A repo
+    // heading exists for every repo with a row.
     const groups = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
     if (byPriority) {
       for (const a of rest) {
@@ -531,29 +538,15 @@ export default class Agents extends View {
         else groups.push({ id, label: SECTION[r], status: SECTION_STATUS[r], members: [a] });
       }
     } else {
-      for (const a of rest) {
-        const machine = machineOf(a);
-        let dev = groups.at(-1);
-        if (!dev?.device || dev.machine !== machine) {
-          dev = { id: `dev-${machine ?? ""}`, label: machine ?? "This computer", machine, device: true, groups: [] };
-          groups.push(dev);
-        }
-        const id = `sp-${a.space}`;
-        let g = dev.groups.at(-1);
-        if (g?.id !== id) {
-          g = { id, label: a.space_name || "", status: null, members: [] };
-          dev.groups.push(g);
-        }
-        g.members.push(a);
-      }
+      groups.push(...repoGroups(rest, repoAt, spaceAt));
     }
 
-    // A device heading: a quiet section label over its spaces, not a second
+    // A repo's heading: one quiet section label over its spaces, not a second
     // accordion with its own count or status. Folding it folds every space.
-    const deviceHeader = (d) => {
-      const open = !this.folded.has(d.id);
+    const repoHeader = (r) => {
+      const open = !this.folded.has(r.id);
       return h_flex()
-        .id(d.id)
+        .id(r.id)
         .px(8)
         .pt(10)
         .h(26)
@@ -566,11 +559,11 @@ export default class Agents extends View {
         .cursor_pointer()
         .hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => {
-          open ? this.folded.add(d.id) : this.folded.delete(d.id);
+          open ? this.folded.add(r.id) : this.folded.delete(r.id);
           cx.notify();
         })
         .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(10).flex_none().text_color(t.dim))
-        .child(div().truncate().child(d.label));
+        .child(div().truncate().child(r.label));
     };
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
@@ -596,15 +589,18 @@ export default class Agents extends View {
         .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))
         .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
+        // A space's row names the machine it runs on: the repo above it is the
+        // first grouping, the machine is the second thing you need to know.
+        .when(g.machine !== undefined, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(g.machine ?? "This computer")))
         .when(!open, (el) => el
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
     const groupRows = (g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))];
-    const deviceRows = (d) => [deviceHeader(d), ...(this.folded.has(d.id) ? [] : d.groups.flatMap(groupRows))];
+    const repoRows = (r) => [repoHeader(r), ...(this.folded.has(r.id) ? [] : r.groups.flatMap(groupRows))];
     const rows = collapsed
       ? list.flatMap(withKids)
-      : groups.flatMap((g) => (g.device ? deviceRows(g) : groupRows(g)));
+      : groups.flatMap((g) => (g.repoGroup ? repoRows(g) : groupRows(g)));
 
     return v_flex()
       .size_full()
