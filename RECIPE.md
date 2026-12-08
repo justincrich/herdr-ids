@@ -14,7 +14,7 @@ This file is the brief: `mods/` and `layouts/` beside it are one build of it. Re
 - Dragging a pane's grip onto the tab bar puts it in the tab under the target the app draws there, or in a new tab past the last one.
 - Every pane header reads `Name Fix [hid]`: the pane's name, then the tag of the project it is in.
 - Right-clicking an agent row in the Agents sidebar opens a popup with **Copy IDs**, **Copy terminal address**, and **Copy agent session** (when the agent reports one).
-- The Agents sidebar has two orders, chosen from the button beside its tab: **Grouped by device and space** — a quiet heading per machine, then a heading per space — and **Priority** — Needs you, Done, Working, Idle.
+- The Agents sidebar has two orders, chosen from the button beside its tab: **Grouped by repo and space** — a quiet heading per repo, then a heading per space with its machine named at the right — and **Priority** — Needs you, Done, Working, Idle.
 - A live non-shell terminal on another machine shows in the Agents sidebar even when its program never reports a status. Clicking it opens its pane.
 - Right-clicking a file or folder in the Files panel opens a popup with **Copy path** and **Copy path (relative)** — and, a moment after the menu opens, **Copy GitHub URL** when `origin`'s copy of the current branch holds it.
 - Each action shows a toast: **IDs copied** for the block, **Copied** for a single value.
@@ -36,7 +36,7 @@ This file is the brief: `mods/` and `layouts/` beside it are one build of it. Re
 - The API has no "this is an agent" flag, so the rows are whatever runs on another machine that is not a shell. A remote editor or build is admitted too — a known limit, taken because a row that opens its pane beats a terminal nobody can see.
 - Left out: shells, every quiet program on this computer, and a remote program that is not in a pane. These are terminals, never OS processes.
 - A sub-agent the program started shows under its row, as sub-agents do under an agent; it gets no row of its own unless it reports a status and is pinned.
-- **Grouped by device and space** orders rows the way the app does: machines, then each machine's spaces, tabs, and panes. Every machine with a row gets a device heading (`This computer`, or the machine's name) above its space headings; folding it folds its spaces. Device headings carry no count and no status.
+- **Grouped by repo and space** groups rows by the repo their space works in, then by space, tab, and pane. A space's repo is the project most of its panes' folders belong to, else the folder its terminals start in. Each space heading names the machine it runs on in dim text at the right (`This computer`, or the machine's name); folding a repo hides its spaces.
 - **Priority** keeps its sections and puts these rows in Idle.
 - Looking at one of these rows never makes it the row that holds Done open — nothing without a status is ever held. Leaving a finished agent for any other pane, these rows included, ends its hold exactly as it does today.
 
@@ -95,7 +95,7 @@ This file is the brief: `mods/` and `layouts/` beside it are one build of it. Re
 - Right-clicking a file shows **Copy path** and **Copy path (relative)**; a file on `origin`'s copy of the branch also shows **Copy GitHub URL**, and choosing it copies the URL and shows the start of it in the toast. A folder gets `…/tree/<branch>/…`; an untracked file, a branch never pushed, a detached HEAD, or a non-GitHub `origin` shows no third row.
 - The Files panel shows a glyph on every row, a `folder-open` on an expanded folder, and the file you opened in a heavier glyph and semibold name.
 - Right-clicking a pane shows **Copy IDs** first and **Rename pane** second; saving a name shows it in that pane's header and in the copied block, and saving an empty one puts the program's title back.
-- In **Grouped by device and space**, every machine with a row has a device heading above its space headings, and folding a device hides its spaces.
+- In **Grouped by repo and space**, a repo's spaces from every machine gather under one repo heading, each space heading names its machine at the right, and folding the repo hides its spaces.
 - A live non-shell terminal on another machine that reports no status still has a row, and clicking it opens that pane.
 - **Move pane…** → **Swap with**, **Move to tab** and **Move to new tab** each move the pane, keep its terminal running, and keep its name; on an app without `pane.move` only the swaps show.
 - Dragging a pane onto the tab bar lands it in that tab or a new one, and the tab it left closes when it held only that pane.
